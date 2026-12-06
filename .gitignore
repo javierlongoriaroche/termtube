@@ -7,3 +7,7 @@ playlist.txt
 *.deb
 packaging
 /dist
+
+# Google OAuth client credentials
+client_secret*.json
+*oauth-client*.json
