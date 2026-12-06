@@ -1,6 +1,6 @@
 pkgbase = termtube
 	pkgdesc = Lightweight YouTube Music client for the terminal
-	pkgver = 0.2.4
+	pkgver = 0.2.5
 	pkgrel = 1
 	url = https://javierlongoriaroche.github.io/termtube/
 	arch = x86_64
@@ -12,7 +12,7 @@ pkgbase = termtube
 	depends = deno
 	depends = gcc-libs
 	depends = glibc
-	source = termtube-0.2.4.tar.gz::https://github.com/javierlongoriaroche/termtube/archive/refs/tags/v0.2.4.tar.gz
-	sha256sums = ffd45a23ff51481aaf6a9c6caddccf1fe0f2af7f97e9cbdaca6076ee3a84b1d8
+	source = termtube-0.2.5.tar.gz::https://github.com/javierlongoriaroche/termtube/archive/refs/tags/v0.2.5.tar.gz
+	sha256sums = bf13a55dfec917f3352f778031ff9c7a7503691da3e07daf43668692c190a76e
 
 pkgname = termtube
