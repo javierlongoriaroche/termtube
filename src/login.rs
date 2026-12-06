@@ -123,6 +123,18 @@ pub async fn login(
     Ok(())
 }
 
+/// Forgets the saved session: deletes the cookies and resets the chosen account.
+pub fn logout(settings: &mut Settings, config_path: &Path) -> Result<(), LoginError> {
+    match std::fs::remove_file(settings.cookies_path()) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    settings.account.authuser = 0;
+    settings.save(config_path)?;
+    Ok(())
+}
+
 /// Looks for a signed-in browser; if none, opens YouTube Music and waits for the sign-in.
 async fn find_session(
     settings: &Settings,
@@ -153,8 +165,18 @@ async fn find_session(
     if cfg!(target_os = "macos") {
         println!("(macOS may ask for Keychain access to read browser cookies)");
     }
-    if let Some(found) = try_sources(settings, &sources).await? {
-        return Ok(found);
+    let mut found = all_sessions(settings, &sources).await?;
+    if found.len() > 1 && std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        let labels: Vec<String> = found.iter().map(|(_, s)| s.label.clone()).collect();
+        let chosen = prompt_choice(
+            "YouTube Music sessions found in several browsers:",
+            "Browser to use",
+            &labels,
+        )?;
+        return Ok(found.swap_remove(chosen));
+    }
+    if let Some(first) = found.into_iter().next() {
+        return Ok(first);
     }
     if opts.no_open {
         return Err(LoginError::NoSession(labels));
@@ -204,6 +226,26 @@ async fn try_sources(
         }
     }
     Ok(None)
+}
+
+/// Every source that has a signed-in YouTube session, in the given order.
+async fn all_sessions(
+    settings: &Settings,
+    sources: &[Source],
+) -> Result<Vec<(Vec<Cookie>, Source)>, LoginError> {
+    let mut found = Vec::new();
+    for source in sources {
+        match export_cookies(settings, source).await {
+            Ok(session) if cookies::has_session(&session) => {
+                println!("✓ Found a YouTube Music session in {}", source.label);
+                found.push((session, source.clone()));
+            }
+            Ok(_) => tracing::info!("no YouTube session in {}", source.label),
+            Err(LoginError::YtDlp(e)) => return Err(LoginError::YtDlp(e)),
+            Err(e) => tracing::info!("could not read {}: {e}", source.label),
+        }
+    }
+    Ok(found)
 }
 
 /// Exports a browser's cookies with yt-dlp and keeps only the youtube.com ones.
@@ -398,18 +440,28 @@ async fn list_accounts(header: &str) -> Result<Vec<String>, LoginError> {
 }
 
 fn prompt_account(accounts: &[String]) -> Result<u8, LoginError> {
-    println!("Several Google accounts are signed in:");
-    for (i, name) in accounts.iter().enumerate() {
+    let chosen = prompt_choice(
+        "Several Google accounts are signed in:",
+        "Account to use",
+        accounts,
+    )?;
+    Ok(chosen as u8)
+}
+
+/// Asks the user to pick one of `options` by number.
+fn prompt_choice(title: &str, prompt: &str, options: &[String]) -> Result<usize, LoginError> {
+    println!("{title}");
+    for (i, name) in options.iter().enumerate() {
         println!("  [{i}] {name}");
     }
     let stdin = std::io::stdin();
     loop {
-        print!("Account to use [0-{}]: ", accounts.len() - 1);
+        print!("{prompt} [0-{}]: ", options.len() - 1);
         std::io::stdout().flush()?;
         let mut line = String::new();
         stdin.lock().read_line(&mut line)?;
-        match line.trim().parse::<u8>() {
-            Ok(n) if (n as usize) < accounts.len() => return Ok(n),
+        match line.trim().parse::<usize>() {
+            Ok(n) if n < options.len() => return Ok(n),
             _ => println!("Please type a number from the list."),
         }
     }
@@ -460,6 +512,24 @@ mod tests {
             .collect();
         assert_eq!(specs, ["chrome", "safari"]);
         assert!(detect_sources(home_with(&[]).path(), false).is_empty());
+    }
+
+    #[test]
+    fn test_logout_removes_cookies_and_resets_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config.toml");
+        let mut settings = Settings::default();
+        settings.general.data_dir = dir.path().join("data").display().to_string();
+        settings.account.authuser = 1;
+        std::fs::create_dir_all(settings.data_dir()).unwrap();
+        std::fs::write(settings.cookies_path(), "# Netscape HTTP Cookie File\n").unwrap();
+        logout(&mut settings, &config).unwrap();
+        assert!(!settings.cookies_path().exists());
+        assert_eq!(
+            Settings::load_or_default(&config).unwrap().account.authuser,
+            0
+        );
+        logout(&mut settings, &config).unwrap();
     }
 
     #[test]

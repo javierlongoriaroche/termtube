@@ -23,6 +23,7 @@ pub const HELP: &[(&str, &str)] = &[
     ("Tab", "Switch focus list ↔ queue"),
     ("K J d", "Queue: move up / down / remove"),
     ("v", "Level meter on/off"),
+    ("/login /logout", "Switch account / sign out (in search)"),
     ("Ctrl-r", "Reload page"),
     ("?", "Help"),
     ("q Ctrl-c", "Quit"),

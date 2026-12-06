@@ -71,7 +71,10 @@ termtube login --browser firefox        # only read one browser
 termtube login --browser "chromium:/path/to/profile"
 termtube login --cookies-file cookies.txt   # import a cookies.txt exported with a browser extension
 termtube login --account 1              # pick the Google account when several are signed in
+termtube logout                         # forget the saved session
 ```
+
+Signed in with the wrong account? Inside the app press `/` and type **`/login`** (sign in again and choose the browser and account; the player reopens) or **`/logout`** (forget the session and quit). If several browsers have a YouTube Music session, TermTube asks which one to use.
 
 Only `youtube.com` cookies are kept, in `~/.termtube/cookies.txt` (mode 600). Tip: if you signed in but it is not detected, close the browser so it writes its cookies to disk.
 
@@ -100,6 +103,7 @@ termtube
 | `Tab` | Switch focus between list and queue |
 | `K` `J` `d` | In the queue: move up / down / remove |
 | `v` | Level meter on/off |
+| `/login` `/logout` | Typed in the search box: switch account / sign out |
 | `Ctrl-r` | Reload the page |
 | `?` | Help |
 | `q` `Ctrl-c` | Quit |

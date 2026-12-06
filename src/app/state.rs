@@ -136,6 +136,17 @@ impl Page {
     }
 }
 
+/// What the program does after the player closes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Exit {
+    #[default]
+    Quit,
+    /// Sign in again (e.g. to switch account), then reopen the player.
+    Login,
+    /// Forget the saved session and quit.
+    Logout,
+}
+
 /// Which part of the screen receives navigation keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -197,6 +208,7 @@ pub struct App {
     pub meter_enabled: bool,
     pub show_help: bool,
     pub should_quit: bool,
+    pub exit: Exit,
     status: Option<(String, Instant)>,
 }
 
@@ -230,6 +242,7 @@ impl App {
             meter_enabled,
             show_help: false,
             should_quit: false,
+            exit: Exit::Quit,
             status: None,
         }
     }
