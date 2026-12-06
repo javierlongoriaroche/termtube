@@ -12,6 +12,7 @@ use std::sync::Mutex;
 
 use clap::{Parser, Subcommand};
 
+use app::state::Exit;
 use config::cookies;
 use config::settings::{default_config_path, Settings};
 
@@ -44,6 +45,8 @@ enum Command {
         #[arg(long)]
         no_open: bool,
     },
+    /// Sign out: forget the saved YouTube Music session
+    Logout,
 }
 
 #[tokio::main]
@@ -77,6 +80,9 @@ async fn main() -> ExitCode {
                 .map(|()| println!("Run `termtube` to start listening."))
                 .map_err(|e| e.to_string())
         }
+        Some(Command::Logout) => login::logout(&mut settings, &config_path)
+            .map(|()| println!("Signed out. Run `termtube` to sign in again."))
+            .map_err(|e| e.to_string()),
         None => run(settings, &config_path).await,
     };
     match result {
@@ -99,19 +105,38 @@ fn wait_before_closing() {
     }
 }
 
-/// Starts the player, signing in first when there is no valid session.
+/// Starts the player, signing in first when there is no valid session, and handles
+/// the `/login` and `/logout` commands that close it.
 async fn run(mut settings: Settings, config_path: &std::path::Path) -> Result<(), String> {
-    let ytm = match connect(&settings).await {
-        Ok(ytm) => ytm,
-        Err(reason) => {
-            println!("{reason}. Let's sign in to YouTube Music.\n");
-            login::login(&mut settings, config_path, login::LoginOptions::default())
-                .await
-                .map_err(|e| e.to_string())?;
-            connect(&settings).await?
+    loop {
+        let ytm = match connect(&settings).await {
+            Ok(ytm) => ytm,
+            Err(reason) => {
+                println!("{reason}. Let's sign in to YouTube Music.\n");
+                sign_in(&mut settings, config_path).await?;
+                connect(&settings).await?
+            }
+        };
+        match app::run::run(settings.clone(), ytm)
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            Exit::Quit => return Ok(()),
+            Exit::Login => {
+                println!("Sign in again to choose the browser and account.\n");
+                sign_in(&mut settings, config_path).await?;
+            }
+            Exit::Logout => {
+                login::logout(&mut settings, config_path).map_err(|e| e.to_string())?;
+                println!("Signed out. Run `termtube` to sign in again.");
+                return Ok(());
+            }
         }
-    };
-    app::run::run(settings, ytm)
+    }
+}
+
+async fn sign_in(settings: &mut Settings, config_path: &std::path::Path) -> Result<(), String> {
+    login::login(settings, config_path, login::LoginOptions::default())
         .await
         .map_err(|e| e.to_string())
 }

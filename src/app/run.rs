@@ -12,14 +12,14 @@ use crate::ytm::{Entry, ItemRef, Ytm};
 
 use super::keymap::map_key;
 use super::msg::{DataEvent, Effect, MpvCmd, Msg};
-use super::state::App;
+use super::state::{App, Exit};
 use super::update::{init, update};
 
 /// Redraw and meter refresh interval.
 const TICK: Duration = Duration::from_millis(100);
 
-/// Runs the interactive player until the user quits.
-pub async fn run(settings: Settings, ytm: Ytm) -> Result<(), Box<dyn std::error::Error>> {
+/// Runs the interactive player until the user quits; returns what to do next.
+pub async fn run(settings: Settings, ytm: Ytm) -> Result<Exit, Box<dyn std::error::Error>> {
     let (data_tx, mut data_rx) = mpsc::unbounded_channel::<DataEvent>();
     let (player_tx, mut player_rx) = mpsc::unbounded_channel::<PlayerEvent>();
 
@@ -89,7 +89,7 @@ pub async fn run(settings: Settings, ytm: Ytm) -> Result<(), Box<dyn std::error:
     mpv.quit();
     let _ = std::fs::remove_file(&socket);
     result?;
-    Ok(())
+    Ok(app.exit)
 }
 
 /// Everything needed to carry out effects.

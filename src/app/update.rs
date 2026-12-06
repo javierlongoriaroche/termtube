@@ -4,7 +4,7 @@ use crate::player::{EndReason, PlayerEvent};
 use crate::ytm::{Entry, ItemRef, Track};
 
 use super::msg::{Action, DataEvent, Effect, MpvCmd, Msg};
-use super::state::{App, Focus, LyricsState, Page, PageKind, Panel, Section};
+use super::state::{App, Exit, Focus, LyricsState, Page, PageKind, Panel, Section};
 
 const SEEK_STEP: f64 = 5.0;
 const VOLUME_STEP: u8 = 5;
@@ -169,6 +169,11 @@ fn on_action(app: &mut App, action: Action) -> Vec<Effect> {
         }
         Action::SearchSubmit => {
             app.focus = Focus::Main;
+            if let Some(command) = app.search_input.trim().strip_prefix('/') {
+                let command = command.trim().to_lowercase();
+                app.search_input.clear();
+                return run_command(app, &command);
+            }
             search(app)
         }
         Action::Refresh => {
@@ -178,6 +183,23 @@ fn on_action(app: &mut App, action: Action) -> Vec<Effect> {
             load_page(app)
         }
     }
+}
+
+/// Runs a command typed in the search box (`/login`, `/logout`).
+fn run_command(app: &mut App, command: &str) -> Vec<Effect> {
+    let exit = match command {
+        "login" => Exit::Login,
+        "logout" => Exit::Logout,
+        other => {
+            app.set_status(format!(
+                "Unknown command /{other}. Commands: /login, /logout"
+            ));
+            return vec![];
+        }
+    };
+    app.exit = exit;
+    app.should_quit = true;
+    vec![]
 }
 
 fn go_to(app: &mut App, section: Section) -> Vec<Effect> {
@@ -1039,6 +1061,33 @@ mod tests {
         );
         act(&mut a, Action::ToggleMeter);
         assert!(update(&mut a, Msg::Tick).is_empty());
+    }
+
+    #[test]
+    fn test_slash_commands_in_search_box() {
+        let mut a = app();
+        act(&mut a, Action::FocusSearch);
+        for c in "/login".chars() {
+            act(&mut a, Action::SearchChar(c));
+        }
+        assert!(
+            act(&mut a, Action::SearchSubmit).is_empty(),
+            "commands do not search"
+        );
+        assert!(a.should_quit);
+        assert_eq!(a.exit, Exit::Login);
+        assert!(a.search_input.is_empty());
+
+        let mut a = app();
+        a.search_input = " /LogOut ".into();
+        act(&mut a, Action::SearchSubmit);
+        assert_eq!(a.exit, Exit::Logout);
+
+        let mut a = app();
+        a.search_input = "/nope".into();
+        act(&mut a, Action::SearchSubmit);
+        assert!(!a.should_quit);
+        assert!(a.status().unwrap().contains("Unknown command /nope"));
     }
 
     #[test]
