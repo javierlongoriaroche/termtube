@@ -4,7 +4,7 @@
 
 ![TermTube demo: searching, playing, lyrics, queue and an album page](https://raw.githubusercontent.com/javierlongoriaroche/termtube/master/docs/demo.gif)
 
-**[⬇ Download](https://github.com/javierlongoriaroche/termtube/releases/latest)** · Linux AppImage (x86_64 / ARM64, no install needed) · macOS (Apple Silicon & Intel)
+**[⬇ Download](https://github.com/javierlongoriaroche/termtube/releases/latest)** · Linux AppImage (x86_64 / ARM64, no install needed) · macOS: `brew install javierlongoriaroche/tap/termtube`
 
 ## Why TermTube?
 
@@ -46,15 +46,32 @@ brew install rustup && rustup default stable   # to build
 
 ## Install
 
-Download the latest [release](https://github.com/javierlongoriaroche/termtube/releases/latest):
-
-- **Linux**: `termtube-x86_64.AppImage` or `termtube-aarch64.AppImage` — self-contained (mpv, yt-dlp and deno included). `chmod +x` and run.
-- **macOS**: `termtube-macos-universal.dmg` (Apple Silicon and Intel) — needs `brew install mpv yt-dlp`.
-
-Or with a package manager:
+### macOS — Homebrew (recommended)
 
 ```bash
-brew install javierlongoriaroche/tap/termtube   # macOS / Linux (Homebrew), installs mpv and yt-dlp too
+brew install javierlongoriaroche/tap/termtube
+termtube
+```
+
+It also installs mpv and yt-dlp, and since Homebrew builds it on your Mac, macOS does not block it.
+
+### Linux — AppImage
+
+Download `termtube-x86_64.AppImage` or `termtube-aarch64.AppImage` from the [latest release](https://github.com/javierlongoriaroche/termtube/releases/latest). It is self-contained (mpv, yt-dlp and deno included):
+
+```bash
+chmod +x termtube-x86_64.AppImage
+./termtube-x86_64.AppImage
+```
+
+### macOS — app (.dmg)
+
+`termtube-macos-universal.dmg` from the [latest release](https://github.com/javierlongoriaroche/termtube/releases/latest) (Apple Silicon and Intel) opens TermTube in a Terminal window. It needs `brew install mpv yt-dlp`. The app is not notarized by Apple, so the first time macOS says it "could not verify" TermTube. Open **System Settings → Privacy & Security** and click **Open Anyway** (on macOS 15 and later, right-click → Open no longer works), or run `xattr -dr com.apple.quarantine /Applications/TermTube.app`.
+
+### Other package managers
+
+```bash
+brew install javierlongoriaroche/tap/termtube   # Linux with Homebrew
 yay -S termtube                                 # Arch Linux (AUR)
 cargo install termtube                          # any platform with Rust; needs mpv and yt-dlp
 ```
@@ -63,7 +80,7 @@ cargo install termtube                          # any platform with Rust; needs 
 
 Just run `termtube`: if there is no session (or it expired) it signs you in first.
 
-It looks for a signed-in YouTube Music session in every installed browser — Firefox, Chrome, Chromium, Brave, Edge, Vivaldi, Opera (including snap and flatpak installs) and Safari on macOS. If none is signed in, it **opens https://music.youtube.com** in your default browser and waits until you sign in there.
+It looks for a signed-in YouTube Music session in every installed browser — Firefox, Chrome, Chromium, Brave, Edge, Vivaldi, Opera (including snap and flatpak installs) and Safari on macOS. If none is signed in, it offers to **open https://music.youtube.com** in your default browser (press Enter) and waits until you sign in there.
 
 ```bash
 termtube login                          # same flow, on demand (e.g. to switch account)

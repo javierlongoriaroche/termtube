@@ -93,7 +93,7 @@
   <div class="buttons">
     <a class="btn primary" href="https://github.com/javierlongoriaroche/termtube/releases/latest/download/termtube-x86_64.AppImage">⬇ Linux x86_64 (AppImage)</a>
     <a class="btn" href="https://github.com/javierlongoriaroche/termtube/releases/latest/download/termtube-aarch64.AppImage">⬇ Linux ARM64 (AppImage)</a>
-    <a class="btn" href="https://github.com/javierlongoriaroche/termtube/releases/latest/download/termtube-macos-universal.dmg">⬇ macOS (Apple Silicon &amp; Intel)</a>
+    <a class="btn" href="#get-started">⬇ macOS (Homebrew)</a>
     <a class="btn" href="https://github.com/javierlongoriaroche/termtube">★ GitHub</a>
   </div>
 
@@ -119,13 +119,15 @@
     <div class="card"><h3>Instant playback</h3><p>The next song is prepared while the current one plays. Audio by mpv, with media keys.</p></div>
   </div>
 
-  <h2>Get started</h2>
+  <h2 id="get-started">Get started</h2>
   <p><strong>Linux</strong> — nothing else to install:</p>
   <pre>chmod +x termtube-x86_64.AppImage
 ./termtube-x86_64.AppImage</pre>
-  <p><strong>macOS</strong> — install the audio player and open the app from the <code>.dmg</code>:</p>
-  <pre>brew install mpv yt-dlp</pre>
-  <p>On first launch TermTube finds your YouTube Music session in any installed browser (Firefox, Chrome, Chromium, Brave, Edge, Safari…). If you are not signed in, it opens music.youtube.com and waits for you. Press <code>?</code> inside the app for all keys.</p>
+  <p><strong>macOS</strong> — with <a href="https://brew.sh">Homebrew</a> (also installs mpv and yt-dlp):</p>
+  <pre>brew install javierlongoriaroche/tap/termtube
+termtube</pre>
+  <p>Prefer an app icon? Download <a href="https://github.com/javierlongoriaroche/termtube/releases/latest/download/termtube-macos-universal.dmg">the .dmg</a> (Apple Silicon &amp; Intel) and run <code>brew install mpv yt-dlp</code>. The app is not notarized by Apple: the first time, open <em>System Settings → Privacy &amp; Security</em> and click <em>Open Anyway</em>.</p>
+  <p>On first launch TermTube finds your YouTube Music session in any installed browser (Firefox, Chrome, Chromium, Brave, Edge, Safari…). If you are not signed in, it offers to open music.youtube.com and waits for you. Press <code>?</code> inside the app for all keys.</p>
 
   <h2>FAQ</h2>
   <details><summary>Is there a lightweight YouTube Music app for Linux?</summary>
@@ -134,6 +136,8 @@
     <p>Yes. It reads your session from a browser where you are signed in to music.youtube.com, so you get your playlists, liked songs and recommendations. Only youtube.com cookies are stored, on your machine.</p></details>
   <details><summary>Do I need YouTube Music Premium?</summary>
     <p>No. TermTube works with free and Premium accounts.</p></details>
+  <details><summary>macOS says it could not verify TermTube. Is it safe?</summary>
+    <p>TermTube is open source, but the .dmg is not notarized by Apple, so macOS blocks it the first time. Install it with Homebrew instead (<code>brew install javierlongoriaroche/tap/termtube</code>), which builds it on your Mac and is not blocked, or open <em>System Settings → Privacy &amp; Security</em> and click <em>Open Anyway</em>.</p></details>
   <details><summary>Why does the YouTube Music app use so much memory?</summary>
     <p>The desktop apps embed a full browser to run the YouTube Music web app. TermTube talks to the YouTube Music API directly and plays audio with mpv, so it needs about a tenth of the memory.</p></details>
 
