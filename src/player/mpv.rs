@@ -200,7 +200,11 @@ pub fn launch_args(cfg: &MpvConfig) -> Vec<String> {
         format!("--input-ipc-server={}", cfg.socket.display()),
         format!("--script-opts=ytdl_hook-ytdl_path={}", cfg.ytdlp),
         "--ytdl-format=bestaudio/best".into(),
-        format!("--ytdl-raw-options=cookies={}", cfg.cookies.display()),
+        // Same client as the resolver's first choice, for the watch-URL fallback.
+        format!(
+            "--ytdl-raw-options=cookies={},extractor-args=youtube:player_client=tv",
+            cfg.cookies.display()
+        ),
     ];
     if cfg.meter {
         args.push(format!("--af={METER_FILTER}"));
@@ -285,7 +289,10 @@ mod tests {
     fn test_launch_args_include_ipc_cookies_and_optional_meter() {
         let args = launch_args(&cfg(true));
         assert!(args.contains(&"--input-ipc-server=/tmp/x.sock".to_string()));
-        assert!(args.contains(&"--ytdl-raw-options=cookies=/tmp/c.txt".to_string()));
+        assert!(args.contains(
+            &"--ytdl-raw-options=cookies=/tmp/c.txt,extractor-args=youtube:player_client=tv"
+                .to_string()
+        ));
         assert!(args.contains(&"--volume=50".to_string()));
         assert!(args.iter().any(|a| a.starts_with("--af=@meter")));
         assert_eq!(args.last().unwrap(), "--foo");

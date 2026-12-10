@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use thiserror::Error;
@@ -7,8 +7,10 @@ use tokio::process::Command;
 
 /// Stream URLs closer than this to expiring are resolved again.
 const EXPIRY_MARGIN_SECS: u64 = 300;
-/// yt-dlp runs per video before giving up when YouTube rejects the stream URL.
-const MAX_ATTEMPTS: usize = 3;
+/// yt-dlp player clients tried in order, one per attempt (`None` = yt-dlp's defaults).
+/// YouTube rejects many stream URLs of its web clients unless they carry a PO token,
+/// which the TV clients do not need; the defaults are the last resort.
+const CLIENTS: [Option<&str>; 3] = [Some("tv"), Some("tv_simply"), None];
 const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 
 #[derive(Debug, Error)]
@@ -83,11 +85,12 @@ impl Resolver {
         let video_id = video_id.to_string();
         async move {
             let mut last_err = ResolveError::Failed("no attempts".into());
-            for attempt in 1..=MAX_ATTEMPTS {
-                let stream = match run_ytdlp(&ytdlp, &cookies, &video_id).await {
+            for client in CLIENTS {
+                let label = client.unwrap_or("default");
+                let stream = match run_ytdlp(&ytdlp, &cookies, &video_id, client).await {
                     Ok(s) => s,
                     Err(e) => {
-                        tracing::warn!("resolve {video_id} attempt {attempt}: {e}");
+                        tracing::warn!("resolve {video_id} with client {label}: {e}");
                         last_err = e;
                         continue;
                     }
@@ -95,7 +98,7 @@ impl Resolver {
                 match probe(&http, &stream.url).await {
                     Ok(()) => return Ok(stream),
                     Err(e) => {
-                        tracing::warn!("resolve {video_id} attempt {attempt}: {e}");
+                        tracing::warn!("resolve {video_id} with client {label}: {e}");
                         last_err = e;
                     }
                 }
@@ -105,23 +108,36 @@ impl Resolver {
     }
 }
 
+/// Arguments for printing the best audio URL of a video with an optional player client.
+fn ytdlp_args(cookies: &Path, video_id: &str, client: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "-q",
+        "--no-warnings",
+        "--no-playlist",
+        "-f",
+        "bestaudio/best",
+        "-g",
+    ]
+    .map(String::from)
+    .to_vec();
+    if let Some(client) = client {
+        args.push("--extractor-args".into());
+        args.push(format!("youtube:player_client={client}"));
+    }
+    args.push("--cookies".into());
+    args.push(cookies.display().to_string());
+    args.push(format!("https://music.youtube.com/watch?v={video_id}"));
+    args
+}
+
 async fn run_ytdlp(
     ytdlp: &str,
-    cookies: &PathBuf,
+    cookies: &Path,
     video_id: &str,
+    client: Option<&str>,
 ) -> Result<StreamUrl, ResolveError> {
     let out = Command::new(ytdlp)
-        .args([
-            "-q",
-            "--no-warnings",
-            "--no-playlist",
-            "-f",
-            "bestaudio/best",
-            "-g",
-            "--cookies",
-        ])
-        .arg(cookies)
-        .arg(format!("https://music.youtube.com/watch?v={video_id}"))
+        .args(ytdlp_args(cookies, video_id, client))
         .kill_on_drop(true)
         .output()
         .await?;
@@ -177,6 +193,26 @@ pub fn now_secs() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_ytdlp_args_pick_client_and_cookies() {
+        let args = ytdlp_args(Path::new("/tmp/c.txt"), "abc", Some("tv"));
+        let pos = args.iter().position(|a| a == "--extractor-args").unwrap();
+        assert_eq!(args[pos + 1], "youtube:player_client=tv");
+        assert!(args.windows(2).any(|w| w == ["--cookies", "/tmp/c.txt"]));
+        assert_eq!(
+            args.last().unwrap(),
+            "https://music.youtube.com/watch?v=abc"
+        );
+        let default = ytdlp_args(Path::new("/tmp/c.txt"), "abc", None);
+        assert!(!default.contains(&"--extractor-args".to_string()));
+    }
+
+    #[test]
+    fn test_clients_try_tv_first_and_defaults_last() {
+        assert_eq!(CLIENTS.first(), Some(&Some("tv")));
+        assert_eq!(CLIENTS.last(), Some(&None));
+    }
 
     #[test]
     fn test_parse_expire() {
