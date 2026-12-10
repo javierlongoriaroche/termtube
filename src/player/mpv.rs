@@ -162,6 +162,16 @@ impl Mpv {
         }
     }
 
+    /// Adds a stream after the current one; mpv prefetches it and plays it gaplessly.
+    pub fn append(&self, url: &str) {
+        self.send(vec![json!("loadfile"), json!(url), json!("append")]);
+    }
+
+    /// Removes every playlist entry except the one playing.
+    pub fn clear_next(&self) {
+        self.send(vec![json!("playlist-clear")]);
+    }
+
     /// Requests current meter levels; the reply arrives as `PlayerEvent::Meter`.
     pub fn poll_meter(&self) {
         let _ = self.cmd_tx.send((
@@ -184,6 +194,7 @@ pub fn launch_args(cfg: &MpvConfig) -> Vec<String> {
         "--no-config".into(),
         "--force-window=no".into(),
         "--gapless-audio=weak".into(),
+        "--prefetch-playlist=yes".into(),
         "--cache=yes".into(),
         format!("--volume={}", cfg.volume),
         format!("--input-ipc-server={}", cfg.socket.display()),

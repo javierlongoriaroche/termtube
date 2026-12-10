@@ -216,7 +216,7 @@ async fn try_sources(
 ) -> Result<Option<(Vec<Cookie>, Source)>, LoginError> {
     for source in sources {
         match export_cookies(settings, source).await {
-            Ok(session) if cookies::has_session(&session) => {
+            Ok(session) if is_signed_in(&session).await => {
                 println!("✓ Found a YouTube Music session in {}", source.label);
                 return Ok(Some((session, source.clone())));
             }
@@ -236,7 +236,7 @@ async fn all_sessions(
     let mut found = Vec::new();
     for source in sources {
         match export_cookies(settings, source).await {
-            Ok(session) if cookies::has_session(&session) => {
+            Ok(session) if is_signed_in(&session).await => {
                 println!("✓ Found a YouTube Music session in {}", source.label);
                 found.push((session, source.clone()));
             }
@@ -246,6 +246,18 @@ async fn all_sessions(
         }
     }
     Ok(found)
+}
+
+/// True when the cookies belong to a session that YouTube still accepts: a browser
+/// can keep session cookies after signing out, and those must not be used.
+async fn is_signed_in(session: &[Cookie]) -> bool {
+    if !cookies::has_session(session) {
+        return false;
+    }
+    match Ytm::connect(cookies::to_header(session), 0).await {
+        Ok(ytm) => ytm.accounts().await.is_ok_and(|a| !a.is_empty()),
+        Err(_) => false,
+    }
 }
 
 /// Exports a browser's cookies with yt-dlp and keeps only the youtube.com ones.

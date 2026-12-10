@@ -105,6 +105,10 @@ pub enum MpvCmd {
     Stop,
     Meter(bool),
     PollMeter,
+    /// Queues a stream after the current one, so mpv switches without a gap.
+    Append(String),
+    /// Drops everything queued in mpv after the current track.
+    ClearNext,
 }
 
 /// Side effects requested by `update`, executed by the runtime.

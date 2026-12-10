@@ -1,6 +1,7 @@
 use rand::thread_rng;
 
 use crate::player::{EndReason, PlayerEvent};
+use crate::queue::Repeat;
 use crate::ytm::{Entry, ItemRef, Track};
 
 use super::msg::{Action, DataEvent, Effect, MpvCmd, Msg};
@@ -9,6 +10,8 @@ use super::state::{App, Exit, Focus, LyricsState, Page, PageKind, Panel, Section
 const SEEK_STEP: f64 = 5.0;
 const VOLUME_STEP: u8 = 5;
 const PAGE_STEP: isize = 10;
+/// Streams resolved at the same time; each yt-dlp run is CPU and memory hungry.
+const MAX_PARALLEL_RESOLVES: usize = 1;
 
 /// Applies a message to the state and returns the side effects to run.
 pub fn update(app: &mut App, msg: Msg) -> Vec<Effect> {
@@ -99,11 +102,11 @@ fn on_action(app: &mut App, action: Action) -> Vec<Effect> {
             } else {
                 "Shuffle off"
             });
-            prefetch_next(app)
+            refresh_ahead(app)
         }
         Action::CycleRepeat => {
             app.queue.set_repeat(app.queue.repeat().cycle());
-            vec![]
+            refresh_ahead(app)
         }
         Action::ToggleLike => toggle_like(app),
         Action::AddToQueue | Action::PlayNext => enqueue_selected(app, action == Action::PlayNext),
@@ -140,7 +143,7 @@ fn on_action(app: &mut App, action: Action) -> Vec<Effect> {
             app.queue_selected = app
                 .queue
                 .move_by(app.queue_selected, action == Action::QueueMoveUp);
-            prefetch_next(app)
+            refresh_ahead(app)
         }
         Action::QueueRemove => {
             if app.queue.remove(app.queue_selected).is_none() {
@@ -149,7 +152,7 @@ fn on_action(app: &mut App, action: Action) -> Vec<Effect> {
             app.queue_selected = app
                 .queue_selected
                 .min(app.queue.tracks().len().saturating_sub(1));
-            prefetch_next(app)
+            refresh_ahead(app)
         }
         Action::SearchChar(c) => {
             app.search_input.push(c);
@@ -357,7 +360,7 @@ fn enqueue_selected(app: &mut App, next: bool) -> Vec<Effect> {
     if was_empty {
         play_current(app)
     } else {
-        prefetch_next(app)
+        refresh_ahead(app)
     }
 }
 
@@ -366,6 +369,7 @@ fn skip(app: &mut App, auto: bool) -> Vec<Effect> {
         play_current(app)
     } else {
         app.player.loading = false;
+        app.mpv_next = None;
         vec![Effect::Mpv(MpvCmd::Stop)]
     }
 }
@@ -379,10 +383,14 @@ fn play_current(app: &mut App) -> Vec<Effect> {
     app.player.duration = track.duration.unwrap_or(0) as f64;
     app.player.loading = true;
     app.queue_selected = app.queue.current_index().unwrap_or(0);
+    app.resolve_failed.remove(&track.video_id);
     let mut effects = request_lyrics(app);
     if let Some(stream) = app.resolver.cached(&track.video_id) {
         app.pending_play = None;
+        // `loadfile replace` also empties mpv's playlist.
+        app.mpv_next = None;
         effects.push(Effect::Mpv(MpvCmd::Load(stream.url.clone())));
+        effects.extend(refresh_ahead(app));
     } else {
         app.pending_play = Some(track.video_id.clone());
         if app.resolving.insert(track.video_id.clone()) {
@@ -392,15 +400,84 @@ fn play_current(app: &mut App) -> Vec<Effect> {
     effects
 }
 
-/// Resolves the next track ahead of time so it starts instantly.
-fn prefetch_next(app: &mut App) -> Vec<Effect> {
-    let Some(next) = app.queue.peek_next().map(|t| t.video_id.clone()) else {
-        return vec![];
-    };
-    if app.resolver.cached(&next).is_some() || !app.resolving.insert(next.clone()) {
+/// Prepares streams around the current track and keeps mpv's next entry in sync.
+fn refresh_ahead(app: &mut App) -> Vec<Effect> {
+    let mut effects = sync_mpv_next(app);
+    effects.extend(prefetch(app));
+    effects
+}
+
+/// Resolves queue neighbours ahead of time, closest first and a few at a time,
+/// so skipping (or the next track) starts instantly.
+fn prefetch(app: &mut App) -> Vec<Effect> {
+    let budget = MAX_PARALLEL_RESOLVES.saturating_sub(app.resolving.len());
+    if budget == 0 {
         return vec![];
     }
-    vec![Effect::Resolve(next)]
+    let candidates: Vec<String> = app
+        .queue
+        .neighbors(app.prefetch_ahead, app.prefetch_behind)
+        .into_iter()
+        .map(|t| t.video_id.clone())
+        .filter(|id| {
+            app.resolver.cached(id).is_none()
+                && !app.resolving.contains(id)
+                && !app.resolve_failed.contains(id)
+        })
+        .take(budget)
+        .collect();
+    candidates
+        .into_iter()
+        .map(|id| {
+            app.resolving.insert(id.clone());
+            Effect::Resolve(id)
+        })
+        .collect()
+}
+
+/// Keeps the track queued in mpv after the current one equal to the queue's next
+/// track (when its stream is ready), so mpv moves on without a gap.
+fn sync_mpv_next(app: &mut App) -> Vec<Effect> {
+    let desired = if app.pending_play.is_none()
+        && app.now_playing().is_some()
+        && app.queue.repeat() != Repeat::One
+    {
+        app.queue.peek_next().and_then(|t| {
+            app.resolver
+                .cached(&t.video_id)
+                .map(|stream| (t.video_id.clone(), stream.url.clone()))
+        })
+    } else {
+        None
+    };
+    if app.mpv_next.as_deref() == desired.as_ref().map(|(id, _)| id.as_str()) {
+        return vec![];
+    }
+    let mut effects = Vec::new();
+    if app.mpv_next.take().is_some() {
+        effects.push(Effect::Mpv(MpvCmd::ClearNext));
+    }
+    if let Some((id, url)) = desired {
+        tracing::info!("queued {id} in mpv after the current track");
+        effects.push(Effect::Mpv(MpvCmd::Append(url)));
+        app.mpv_next = Some(id);
+    }
+    effects
+}
+
+/// Mirrors a track change that mpv already made by playing its queued next entry.
+fn continue_gapless(app: &mut App) -> Vec<Effect> {
+    let Some(track) = app.now_playing().cloned() else {
+        return vec![];
+    };
+    tracing::info!("gapless switch to {}", track.video_id);
+    app.player.position = 0.0;
+    app.player.duration = track.duration.unwrap_or(0) as f64;
+    app.player.loading = true;
+    app.queue_selected = app.queue.current_index().unwrap_or(0);
+    let mut effects = request_lyrics(app);
+    effects.extend(refresh_ahead(app));
+    effects
 }
 
 fn request_lyrics(app: &mut App) -> Vec<Effect> {
@@ -543,7 +620,7 @@ fn on_data(app: &mut App, event: DataEvent) -> Vec<Effect> {
                         .collect();
                     app.queue
                         .append(tracks.into_iter().filter(|t| !known.contains(&t.video_id)));
-                    prefetch_next(app)
+                    refresh_ahead(app)
                 }
                 Err(e) => {
                     app.set_status(format!("Radio failed: {e}"));
@@ -590,20 +667,29 @@ fn on_data(app: &mut App, event: DataEvent) -> Vec<Effect> {
                     app.resolver.store(video_id, stream);
                     if is_pending {
                         app.pending_play = None;
-                        return vec![Effect::Mpv(MpvCmd::Load(url))];
+                        app.mpv_next = None;
+                        let mut effects = vec![Effect::Mpv(MpvCmd::Load(url))];
+                        effects.extend(refresh_ahead(app));
+                        return effects;
                     }
                 }
                 Err(e) if is_pending => {
                     // Let mpv's own yt-dlp hook try the watch URL as a fallback.
                     tracing::warn!("resolve failed for {video_id}: {e}");
                     app.pending_play = None;
-                    if let Some(t) = app.now_playing() {
-                        return vec![Effect::Mpv(MpvCmd::Load(t.watch_url()))];
+                    app.mpv_next = None;
+                    if let Some(url) = app.now_playing().map(|t| t.watch_url()) {
+                        let mut effects = vec![Effect::Mpv(MpvCmd::Load(url))];
+                        effects.extend(prefetch(app));
+                        return effects;
                     }
                 }
-                Err(e) => tracing::warn!("prefetch failed for {video_id}: {e}"),
+                Err(e) => {
+                    tracing::warn!("prefetch failed for {video_id}: {e}");
+                    app.resolve_failed.insert(video_id);
+                }
             }
-            vec![]
+            refresh_ahead(app)
         }
     }
 }
@@ -626,7 +712,7 @@ fn on_player(app: &mut App, event: PlayerEvent) -> Vec<Effect> {
             if let Some(id) = app.now_playing().map(|t| t.video_id.clone()) {
                 app.retried.remove(&id);
             }
-            let mut effects = prefetch_next(app);
+            let mut effects = refresh_ahead(app);
             if let Some(t) = app.now_playing() {
                 effects.push(Effect::AddHistory(t.video_id.clone()));
             }
@@ -637,7 +723,16 @@ fn on_player(app: &mut App, event: PlayerEvent) -> Vec<Effect> {
             }
             return effects;
         }
-        PlayerEvent::EndFile(EndReason::Eof) => return skip(app, true),
+        PlayerEvent::EndFile(EndReason::Eof) => {
+            let queued = app.mpv_next.take();
+            let next = app.queue.peek_next().map(|t| t.video_id.clone());
+            if queued.is_some() && queued == next {
+                // mpv is already playing the entry we queued after this one.
+                app.queue.advance(true);
+                return continue_gapless(app);
+            }
+            return skip(app, true);
+        }
         PlayerEvent::EndFile(EndReason::Error(e)) => {
             let Some(track) = app.now_playing().cloned() else {
                 return vec![];
@@ -832,7 +927,13 @@ mod tests {
         a.queue.set(vec![track("1"), track("2"), track("3")], 0);
         a.resolver.store("2".into(), stream("http://2"));
         let effects = update(&mut a, Msg::Player(PlayerEvent::EndFile(EndReason::Eof)));
-        assert_eq!(effects, vec![Effect::Mpv(MpvCmd::Load("http://2".into()))]);
+        assert_eq!(
+            effects,
+            vec![
+                Effect::Mpv(MpvCmd::Load("http://2".into())),
+                Effect::Resolve("3".into())
+            ]
+        );
         let fail = || Msg::Player(PlayerEvent::EndFile(EndReason::Error("boom".into())));
         let effects = update(&mut a, fail());
         assert_eq!(
@@ -1061,6 +1162,119 @@ mod tests {
         );
         act(&mut a, Action::ToggleMeter);
         assert!(update(&mut a, Msg::Tick).is_empty());
+    }
+
+    fn queue_of(a: &mut App, n: usize, start: usize) {
+        a.queue
+            .set((0..n).map(|i| track(&i.to_string())).collect(), start);
+    }
+
+    fn resolved(a: &mut App, id: &str) -> Vec<Effect> {
+        data(
+            a,
+            DataEvent::Resolved {
+                video_id: id.into(),
+                result: Ok(stream(&format!("http://{id}"))),
+            },
+        )
+    }
+
+    /// Streams around the current track are prepared one at a time, closest first.
+    #[test]
+    fn test_prefetch_window_runs_sequentially_by_priority() {
+        let mut a = app().with_prefetch(3, 1);
+        queue_of(&mut a, 10, 4);
+        a.resolver.store("4".into(), stream("http://4"));
+        let effects = play_current(&mut a);
+        assert_eq!(
+            effects,
+            vec![
+                Effect::Mpv(MpvCmd::Load("http://4".into())),
+                Effect::Resolve("5".into())
+            ]
+        );
+        let order: Vec<Vec<Effect>> = ["5", "6", "7", "3"]
+            .iter()
+            .map(|id| resolved(&mut a, id))
+            .collect();
+        assert!(order[0].contains(&Effect::Resolve("6".into())));
+        assert!(order[1].contains(&Effect::Resolve("7".into())));
+        assert!(
+            order[2].contains(&Effect::Resolve("3".into())),
+            "then the previous track"
+        );
+        assert!(
+            !order[3].iter().any(|e| matches!(e, Effect::Resolve(_))),
+            "window complete"
+        );
+    }
+
+    /// The next track is queued in mpv once ready, and its start needs no reload.
+    #[test]
+    fn test_next_track_is_queued_in_mpv_and_plays_gaplessly() {
+        let mut a = app().with_prefetch(2, 0);
+        queue_of(&mut a, 4, 0);
+        a.resolver.store("0".into(), stream("http://0"));
+        play_current(&mut a);
+        let effects = resolved(&mut a, "1");
+        assert_eq!(effects[0], Effect::Mpv(MpvCmd::Append("http://1".into())));
+        assert_eq!(a.mpv_next.as_deref(), Some("1"));
+
+        let effects = update(&mut a, Msg::Player(PlayerEvent::EndFile(EndReason::Eof)));
+        assert_eq!(a.now_playing().unwrap().video_id, "1");
+        assert!(
+            !effects
+                .iter()
+                .any(|e| matches!(e, Effect::Mpv(MpvCmd::Load(_)))),
+            "mpv already plays it: no reload"
+        );
+    }
+
+    /// Reordering the queue or repeating one song replaces mpv's queued entry.
+    #[test]
+    fn test_queued_entry_follows_queue_changes() {
+        let mut a = app().with_prefetch(3, 0);
+        queue_of(&mut a, 4, 0);
+        for id in ["0", "1", "2"] {
+            a.resolver.store(id.into(), stream(&format!("http://{id}")));
+        }
+        play_current(&mut a);
+        assert_eq!(a.mpv_next.as_deref(), Some("1"));
+        a.focus = Focus::Queue;
+        a.queue_selected = 2;
+        let effects = act(&mut a, Action::QueueMoveUp);
+        assert_eq!(
+            &effects[..2],
+            &[
+                Effect::Mpv(MpvCmd::ClearNext),
+                Effect::Mpv(MpvCmd::Append("http://2".into()))
+            ]
+        );
+        act(&mut a, Action::CycleRepeat);
+        let effects = act(&mut a, Action::CycleRepeat);
+        assert_eq!(a.queue.repeat(), Repeat::One);
+        assert_eq!(effects[0], Effect::Mpv(MpvCmd::ClearNext));
+        assert!(a.mpv_next.is_none());
+    }
+
+    /// A stream that fails to resolve while prefetching is not retried in a loop.
+    #[test]
+    fn test_failed_prefetch_is_not_retried() {
+        let mut a = app().with_prefetch(2, 0);
+        queue_of(&mut a, 3, 0);
+        a.resolver.store("0".into(), stream("http://0"));
+        play_current(&mut a);
+        let effects = data(
+            &mut a,
+            DataEvent::Resolved {
+                video_id: "1".into(),
+                result: Err("403".into()),
+            },
+        );
+        assert_eq!(effects, vec![Effect::Resolve("2".into())]);
+        resolved(&mut a, "2");
+        let again = update(&mut a, Msg::Player(PlayerEvent::FileLoaded));
+        assert!(!again.contains(&Effect::Resolve("1".into())));
     }
 
     #[test]

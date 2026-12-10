@@ -21,3 +21,7 @@ meter_colors = ["#98c379", "#e5c07b", "#e06c75"]
 
 [meter]
 enabled = true             # stereo level meter in the player bar (toggle with `v`)
+
+[playback]
+prefetch_next = 5          # upcoming queue songs prepared in advance (instant skip, gapless)
+prefetch_previous = 2      # previous queue songs kept prepared, for going back
