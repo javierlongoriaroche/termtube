@@ -30,8 +30,8 @@ pub enum LoginError {
         "no YouTube Music session found in {0}; sign in at https://music.youtube.com and retry"
     )]
     NoSession(String),
-    #[error("account {0} is not available (found {1})")]
-    BadAccount(u8, usize),
+    #[error("account {0} is not signed in (signed-in accounts: {1})")]
+    BadAccount(u8, String),
     #[error(transparent)]
     Cookies(#[from] CookiesError),
     #[error(transparent)]
@@ -99,12 +99,20 @@ pub async fn login(
     );
 
     let header = cookies::to_header(&session);
-    let accounts = list_accounts(&header).await?;
-    let chosen = match (opts.account, accounts.len()) {
-        (Some(n), len) if (n as usize) < len => n,
-        (Some(n), len) => return Err(LoginError::BadAccount(n, len)),
-        (None, 0 | 1) => 0,
-        (None, _) => prompt_account(&accounts)?,
+    let accounts = list_accounts(&header).await;
+    let chosen = match (opts.account, accounts.as_slice()) {
+        (Some(n), list) if list.iter().any(|(i, _)| *i == n) => n,
+        (Some(n), list) => {
+            let indices = list
+                .iter()
+                .map(|(i, _)| i.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(LoginError::BadAccount(n, indices));
+        }
+        (None, []) => 0,
+        (None, [(index, _)]) => *index,
+        (None, list) => prompt_account(list)?,
     };
 
     if let Some(source) = source {
@@ -116,8 +124,9 @@ pub async fn login(
     let ytm = Ytm::connect(header, chosen).await?;
     let playlists = ytm.library_playlists().await?.len().saturating_sub(1);
     let name = accounts
-        .get(chosen as usize)
-        .map(String::as_str)
+        .iter()
+        .find(|(i, _)| *i == chosen)
+        .map(|(_, n)| n.as_str())
         .unwrap_or("default account");
     println!("Logged in as {name} ({playlists} playlists in your library).");
     Ok(())
@@ -254,10 +263,7 @@ async fn is_signed_in(session: &[Cookie]) -> bool {
     if !cookies::has_session(session) {
         return false;
     }
-    match Ytm::connect(cookies::to_header(session), 0).await {
-        Ok(ytm) => ytm.accounts().await.is_ok_and(|a| !a.is_empty()),
-        Err(_) => false,
-    }
+    !list_accounts(&cookies::to_header(session)).await.is_empty()
 }
 
 /// Exports a browser's cookies with yt-dlp and keeps only the youtube.com ones.
@@ -427,37 +433,32 @@ fn open_url(url: &str) {
         .spawn();
 }
 
-/// Names of the accounts in the session, indexed by `X-Goog-AuthUser`.
-async fn list_accounts(header: &str) -> Result<Vec<String>, LoginError> {
-    let mut names: Vec<String> = Vec::new();
+/// Signed-in accounts of the session as (`X-Goog-AuthUser` index, name). Indices
+/// can have gaps: an account signed out of the browser leaves its slot empty.
+async fn list_accounts(header: &str) -> Vec<(u8, String)> {
+    let mut found: Vec<(u8, String)> = Vec::new();
     for index in 0..MAX_ACCOUNTS {
         let Ok(ytm) = Ytm::connect(header.to_string(), index).await else {
-            break;
+            continue;
         };
-        let Ok(accounts) = ytm.accounts().await else {
-            break;
+        let Some(active) = ytm.accounts().await.ok().and_then(|a| a.into_iter().next()) else {
+            continue;
         };
-        let Some(active) = accounts.into_iter().next() else {
-            break;
-        };
-        if names.contains(&active.name) {
-            break;
+        if !found.iter().any(|(_, name)| *name == active.name) {
+            found.push((index, active.name));
         }
-        names.push(active.name);
     }
-    if names.is_empty() {
-        Ytm::connect(header.to_string(), 0).await?;
-    }
-    Ok(names)
+    found
 }
 
-fn prompt_account(accounts: &[String]) -> Result<u8, LoginError> {
+fn prompt_account(accounts: &[(u8, String)]) -> Result<u8, LoginError> {
+    let names: Vec<String> = accounts.iter().map(|(_, n)| n.clone()).collect();
     let chosen = prompt_choice(
         "Several Google accounts are signed in:",
         "Account to use",
-        accounts,
+        &names,
     )?;
-    Ok(chosen as u8)
+    Ok(accounts[chosen].0)
 }
 
 /// Asks the user to pick one of `options` by number.
