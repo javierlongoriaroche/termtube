@@ -5,8 +5,8 @@
 class Termtube < Formula
   desc "Lightweight YouTube Music client for the terminal"
   homepage "https://javierlongoriaroche.github.io/termtube/"
-  url "https://github.com/javierlongoriaroche/termtube/archive/refs/tags/v0.2.5.tar.gz"
-  sha256 "bf13a55dfec917f3352f778031ff9c7a7503691da3e07daf43668692c190a76e"
+  url "https://github.com/javierlongoriaroche/termtube/archive/refs/tags/v0.2.6.tar.gz"
+  sha256 "0bd342515d606d15bd81c6ed7a6a7ed3aa4381477d3ff9c086bf03d20e72cf1b"
   license "MIT"
   head "https://github.com/javierlongoriaroche/termtube.git", branch: "master"
 

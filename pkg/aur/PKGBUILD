@@ -1,6 +1,6 @@
 # Maintainer: javierlongoriaroche <https://github.com/javierlongoriaroche>
 pkgname=termtube
-pkgver=0.2.5
+pkgver=0.2.6
 pkgrel=1
 pkgdesc="Lightweight YouTube Music client for the terminal"
 arch=('x86_64' 'aarch64')
@@ -9,7 +9,7 @@ license=('MIT')
 depends=('mpv' 'yt-dlp' 'deno' 'gcc-libs' 'glibc')
 makedepends=('cargo')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/javierlongoriaroche/termtube/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('bf13a55dfec917f3352f778031ff9c7a7503691da3e07daf43668692c190a76e')
+sha256sums=('0bd342515d606d15bd81c6ed7a6a7ed3aa4381477d3ff9c086bf03d20e72cf1b')
 
 prepare() {
   cd "$pkgname-$pkgver"
