@@ -27,6 +27,8 @@ pub struct Settings {
     pub theme: ThemeSettings,
     #[serde(default)]
     pub meter: MeterSettings,
+    #[serde(default)]
+    pub playback: PlaybackSettings,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -75,6 +77,23 @@ pub struct MeterSettings {
     /// Show the stereo level meter in the player bar.
     #[serde(default = "default_true")]
     pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PlaybackSettings {
+    /// Upcoming queue tracks whose stream is prepared in advance.
+    #[serde(default = "default_prefetch_next")]
+    pub prefetch_next: u8,
+    /// Previous queue tracks whose stream is kept prepared, for going back.
+    #[serde(default = "default_prefetch_previous")]
+    pub prefetch_previous: u8,
+}
+
+fn default_prefetch_next() -> u8 {
+    5
+}
+fn default_prefetch_previous() -> u8 {
+    2
 }
 
 fn default_data_dir() -> String {
@@ -142,6 +161,14 @@ impl Default for ThemeSettings {
 impl Default for MeterSettings {
     fn default() -> Self {
         Self { enabled: true }
+    }
+}
+impl Default for PlaybackSettings {
+    fn default() -> Self {
+        Self {
+            prefetch_next: default_prefetch_next(),
+            prefetch_previous: default_prefetch_previous(),
+        }
     }
 }
 
@@ -219,6 +246,8 @@ mod tests {
         assert_eq!(s.account.browser, "brave");
         assert!(!s.meter.enabled);
         assert_eq!(s.general.volume, 70);
+        assert_eq!(s.playback.prefetch_next, 5);
+        assert_eq!(s.playback.prefetch_previous, 2);
     }
 
     #[test]

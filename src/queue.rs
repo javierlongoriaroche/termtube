@@ -182,6 +182,29 @@ impl Queue {
         }
     }
 
+    /// Tracks around the current one, by priority: up to `ahead` upcoming tracks
+    /// (wrapping with repeat-all), then up to `behind` previous ones.
+    pub fn neighbors(&self, ahead: usize, behind: usize) -> Vec<&Track> {
+        let Some(cur) = self.current else {
+            return Vec::new();
+        };
+        let len = self.tracks.len();
+        let wrap = self.repeat == Repeat::All;
+        let mut indices: Vec<usize> = (1..=ahead)
+            .map(|step| cur + step)
+            .take_while(|i| wrap || *i < len)
+            .map(|i| i % len)
+            .take_while(|i| *i != cur)
+            .collect();
+        indices.extend((1..=behind).filter_map(|step| cur.checked_sub(step)));
+        let mut seen = std::collections::HashSet::new();
+        indices
+            .into_iter()
+            .filter(|i| seen.insert(*i))
+            .map(|i| &self.tracks[i])
+            .collect()
+    }
+
     /// True when radio should append more tracks to keep playing.
     pub fn needs_radio(&self) -> bool {
         self.repeat == Repeat::Off
@@ -322,6 +345,34 @@ mod tests {
         q.set_repeat(Repeat::Off);
         q.append([t("a"), t("b")]);
         assert!(!q.needs_radio());
+    }
+
+    #[test]
+    fn test_neighbors_priority_and_bounds() {
+        let mut q = queue(10);
+        q.jump(3);
+        let ids = |v: Vec<&Track>| {
+            v.into_iter()
+                .map(|t| t.video_id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(q.neighbors(3, 2)), ["4", "5", "6", "2", "1"]);
+        q.jump(8);
+        assert_eq!(ids(q.neighbors(5, 1)), ["9", "7"], "no wrap without repeat");
+        q.set_repeat(Repeat::All);
+        assert_eq!(
+            ids(q.neighbors(3, 0)),
+            ["9", "0", "1"],
+            "wraps with repeat all"
+        );
+        let mut small = queue(3);
+        small.set_repeat(Repeat::All);
+        assert_eq!(
+            ids(small.neighbors(5, 5)),
+            ["1", "2"],
+            "never returns the current track twice"
+        );
+        assert!(Queue::default().neighbors(5, 5).is_empty());
     }
 
     #[test]

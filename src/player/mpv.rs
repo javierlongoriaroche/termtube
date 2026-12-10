@@ -162,6 +162,16 @@ impl Mpv {
         }
     }
 
+    /// Adds a stream after the current one; mpv prefetches it and plays it gaplessly.
+    pub fn append(&self, url: &str) {
+        self.send(vec![json!("loadfile"), json!(url), json!("append")]);
+    }
+
+    /// Removes every playlist entry except the one playing.
+    pub fn clear_next(&self) {
+        self.send(vec![json!("playlist-clear")]);
+    }
+
     /// Requests current meter levels; the reply arrives as `PlayerEvent::Meter`.
     pub fn poll_meter(&self) {
         let _ = self.cmd_tx.send((
@@ -184,12 +194,17 @@ pub fn launch_args(cfg: &MpvConfig) -> Vec<String> {
         "--no-config".into(),
         "--force-window=no".into(),
         "--gapless-audio=weak".into(),
+        "--prefetch-playlist=yes".into(),
         "--cache=yes".into(),
         format!("--volume={}", cfg.volume),
         format!("--input-ipc-server={}", cfg.socket.display()),
         format!("--script-opts=ytdl_hook-ytdl_path={}", cfg.ytdlp),
         "--ytdl-format=bestaudio/best".into(),
-        format!("--ytdl-raw-options=cookies={}", cfg.cookies.display()),
+        // Same client as the resolver's first choice, for the watch-URL fallback.
+        format!(
+            "--ytdl-raw-options=cookies={},extractor-args=youtube:player_client=tv",
+            cfg.cookies.display()
+        ),
     ];
     if cfg.meter {
         args.push(format!("--af={METER_FILTER}"));
@@ -274,7 +289,10 @@ mod tests {
     fn test_launch_args_include_ipc_cookies_and_optional_meter() {
         let args = launch_args(&cfg(true));
         assert!(args.contains(&"--input-ipc-server=/tmp/x.sock".to_string()));
-        assert!(args.contains(&"--ytdl-raw-options=cookies=/tmp/c.txt".to_string()));
+        assert!(args.contains(
+            &"--ytdl-raw-options=cookies=/tmp/c.txt,extractor-args=youtube:player_client=tv"
+                .to_string()
+        ));
         assert!(args.contains(&"--volume=50".to_string()));
         assert!(args.iter().any(|a| a.starts_with("--af=@meter")));
         assert_eq!(args.last().unwrap(), "--foo");

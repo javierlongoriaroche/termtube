@@ -201,6 +201,13 @@ pub struct App {
     /// Video waiting for its stream URL before playback can start.
     pub pending_play: Option<String>,
     pub radio_loading: bool,
+    /// How many upcoming / previous queue tracks to resolve ahead of time.
+    pub prefetch_ahead: usize,
+    pub prefetch_behind: usize,
+    /// Track already appended to mpv's playlist after the current one (gapless).
+    pub mpv_next: Option<String>,
+    /// Tracks whose stream could not be prepared; not retried until played.
+    pub resolve_failed: HashSet<String>,
     /// Videos liked in the account; source of truth for the ♥ marker.
     pub liked_ids: HashSet<String>,
     /// Videos already re-resolved after a playback error.
@@ -237,6 +244,10 @@ impl App {
             resolving: HashSet::new(),
             pending_play: None,
             radio_loading: false,
+            prefetch_ahead: 5,
+            prefetch_behind: 2,
+            mpv_next: None,
+            resolve_failed: HashSet::new(),
             liked_ids: HashSet::new(),
             retried: HashSet::new(),
             meter_enabled,
@@ -245,6 +256,13 @@ impl App {
             exit: Exit::Quit,
             status: None,
         }
+    }
+
+    /// Sets how many queue tracks around the current one are prepared in advance.
+    pub fn with_prefetch(mut self, ahead: usize, behind: usize) -> Self {
+        self.prefetch_ahead = ahead;
+        self.prefetch_behind = behind;
+        self
     }
 
     pub fn page(&self) -> &Page {

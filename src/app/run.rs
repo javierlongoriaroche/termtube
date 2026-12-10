@@ -40,7 +40,11 @@ pub async fn run(settings: Settings, ytm: Ytm) -> Result<Exit, Box<dyn std::erro
     .await?;
 
     let resolver = Resolver::new(settings.mpv.ytdlp_path.clone(), settings.cookies_path());
-    let mut app = App::new(resolver, settings.general.volume, settings.meter.enabled);
+    let mut app = App::new(resolver, settings.general.volume, settings.meter.enabled)
+        .with_prefetch(
+            settings.playback.prefetch_next.into(),
+            settings.playback.prefetch_previous.into(),
+        );
     let theme = Theme::from_settings(&settings.theme);
     let ctx = Ctx {
         ytm,
@@ -124,6 +128,8 @@ impl Ctx<'_> {
             MpvCmd::Stop => self.mpv.stop(),
             MpvCmd::Meter(on) => self.mpv.set_meter(on),
             MpvCmd::PollMeter => self.mpv.poll_meter(),
+            MpvCmd::Append(url) => self.mpv.append(&url),
+            MpvCmd::ClearNext => self.mpv.clear_next(),
         }
     }
 
